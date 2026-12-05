@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Analytics } from '@vercel/analytics/react'
 import Header from './components/Header'
 import UrlInput from './components/UrlInput'
 import ResultCard from './components/ResultCard'
@@ -191,6 +192,7 @@ export default function App() {
         <p>ClipSave is a free tool. Only download videos you have the right to save.</p>
         <a className="inline-block mt-2 underline" href="/privacy.html">Privacy</a> · <a className="underline" href="mailto:jody25h@gmail.com">Contact</a>
       </footer>
+      <Analytics />
     </div>
   )
 }
