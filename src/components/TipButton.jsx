@@ -27,7 +27,7 @@ export default function TipButton() {
       <div className="text-3xl">☕</div>
       <div>
         <p className="font-semibold text-gray-800 text-sm">ClipSave saved you time?</p>
-        <p className="text-gray-500 text-xs mt-1">It's free — but a $3 coffee helps keep it running. No account needed.</p>
+        <p className="text-gray-500 text-xs mt-1">It's free — but a $6.99 coffee helps keep it running. No account needed.</p>
       </div>
       <button
         onClick={handleTip}
@@ -43,7 +43,7 @@ export default function TipButton() {
             Opening…
           </>
         ) : (
-          <>☕ Buy me a coffee — $3</>
+          <>☕ Buy me a coffee — $6.99</>
         )}
       </button>
       {error && <p className="text-xs text-red-500">{error}</p>}
