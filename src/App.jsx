@@ -15,7 +15,7 @@ export default function App() {
     setResult(null)
     setError(null)
     try {
-      const res = await fetch(`/api/resolve?url=${encodeURIComponent(url)}`)
+      const res = await fetch(`/api/resolve?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(30000) })
       const data = await res.json()
       if (!res.ok || data.error) {
         setError(data.error || 'Something went wrong. Please try again.')
@@ -59,7 +59,7 @@ export default function App() {
       <main className="max-w-3xl w-full mx-auto px-4 py-8 flex-1 space-y-6">
         {/* Error state */}
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
+          <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
             <span className="text-red-500 text-lg flex-shrink-0">⚠</span>
             <div>
               <p className="text-sm text-red-700 font-medium">{error}</p>
@@ -188,7 +188,8 @@ export default function App() {
       <iframe name="hidden_iframe" style={{ display: 'none' }} title="hidden_iframe" />
 
       <footer className="text-center text-xs text-gray-400 pb-6 pt-2">
-        ClipSave is a free tool. Only download videos you have the right to save.
+        <p>ClipSave is a free tool. Only download videos you have the right to save.</p>
+        <a className="inline-block mt-2 underline" href="/privacy.html">Privacy</a> · <a className="underline" href="mailto:jody25h@gmail.com">Contact</a>
       </footer>
     </div>
   )

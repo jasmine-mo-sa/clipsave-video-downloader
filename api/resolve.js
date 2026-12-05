@@ -7,7 +7,10 @@ Platform.shim.eval = async (data) => new Function(data.output)()
 // re-fetching YouTube's player config on every request.
 let ytClientPromise = null
 function getYtClient() {
-  if (!ytClientPromise) ytClientPromise = Innertube.create({ retrieve_player: true })
+  if (!ytClientPromise) ytClientPromise = Innertube.create({ retrieve_player: true }).catch(error => {
+      ytClientPromise = null
+      throw error
+    })
   return ytClientPromise
 }
 
@@ -19,13 +22,21 @@ export default async function handler(req, res) {
 
   if (req.method === 'OPTIONS') return res.status(200).end()
 
-  const url = decodeURIComponent(req.query.url || '').trim()
-
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed.' })
+  const url = typeof req.query.url === 'string' ? req.query.url.trim() : ''
   if (!url) return res.status(400).json({ error: 'Missing url parameter.' })
-
-  if (/tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com/i.test(url)) return resolveTikTok(url, res)
-  if (/instagram\.com|instagr\.am/i.test(url)) return resolveInstagram(url, res)
-  if (/youtube\.com\/shorts|youtu\.be|youtube\.com\/watch/i.test(url)) return resolveYouTube(url, res)
+  let parsed
+  try { parsed = new URL(url) } catch {
+    return res.status(400).json({ error: 'Please paste a valid video URL.' })
+  }
+  if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    return res.status(400).json({ error: 'Please paste a valid video URL.' })
+  }
+  const host = parsed.hostname.toLowerCase()
+  const belongsTo = domain => host === domain || host.endsWith('.' + domain)
+  if (belongsTo('tiktok.com')) return resolveTikTok(url, res)
+  if (belongsTo('instagram.com')) return resolveInstagram(url, res)
+  if (belongsTo('youtube.com') || host === 'youtu.be') return resolveYouTube(url, res)
 
   return res.status(400).json({ error: 'Unsupported URL. Please paste a TikTok, Instagram, or YouTube Shorts link.' })
 }
@@ -35,14 +46,16 @@ async function resolveTikTok(url, res) {
   try {
     const r = await fetch('https://www.tikwm.com/api/', {
       method: 'POST',
+      signal: AbortSignal.timeout(20000),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ url, count: 12, cursor: 0, web: 1, hd: 1 }).toString(),
+      body: new URLSearchParams({ url, hd: 1 }).toString(),
     })
     const json = await r.json()
     if (json.code !== 0 || !json.data) {
       return res.status(422).json({ error: json.msg || 'Could not resolve this TikTok video. Make sure the video is public.' })
     }
     const d = json.data
+    if (!d.hdplay && !d.play) return res.status(422).json({ error: 'This TikTok does not contain a downloadable video.' })
     return res.status(200).json({
       platform: 'tiktok',
       title: d.title || 'TikTok Video',
@@ -66,6 +79,7 @@ async function resolveInstagram(url, res) {
     const [, type, shortcode] = m
 
     const r = await fetch(`https://www.instagram.com/${type}/${shortcode}/embed/captioned/`, {
+      signal: AbortSignal.timeout(20000),
       headers: {
         'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
         'Accept-Language': 'en-US,en;q=0.9',
@@ -130,19 +144,21 @@ async function resolveYouTube(url, res) {
 
     const yt = await getYtClient()
     let info
-    try {
-      info = await yt.getInfo(id, { client: 'ANDROID' })
-    } catch {
-      info = await yt.getInfo(id, { client: 'MWEB' })
+    let best
+    for (const client of ['ANDROID', 'MWEB', 'WEB']) {
+      try {
+        const candidate = await yt.getInfo(id, { client })
+        best = (candidate.streaming_data?.formats || [])
+          .filter(f => f.has_audio && f.has_video && f.mime_type?.includes('video/mp4'))
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0]
+        if (best) { info = candidate; break }
+      } catch { /* Try another supported client before reporting unavailable. */ }
     }
-
-    const muxed = (info.streaming_data?.formats || []).filter((f) => f.has_audio && f.has_video)
-    const best = muxed.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0]
     if (!best) {
       return res.status(422).json({ error: 'Could not find a downloadable version of this YouTube video.' })
     }
 
-    const videoUrl = (best.url || (await best.decipher(yt.session.player))).toString()
+    const videoUrl = (await best.decipher(yt.session.player)).toString()
     const thumbs = info.basic_info.thumbnail || []
 
     return res.status(200).json({

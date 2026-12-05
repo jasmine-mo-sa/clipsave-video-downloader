@@ -42,7 +42,10 @@ export default function UrlInput({ onSubmit, loading }) {
         <div className="relative flex-1">
           <input
             ref={inputRef}
-            type="text"
+            type="url"
+            aria-label="Video link"
+            required
+            disabled={loading}
             value={url}
             onChange={e => setUrl(e.target.value)}
             onPaste={handleNativePaste}

@@ -1,49 +1,48 @@
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
-  if (req.method === 'OPTIONS') return res.status(200).end()
-
-  const url = decodeURIComponent(req.query.url || '').trim()
-  const rawFilename = req.query.filename || 'video.mp4'
-  const filename = rawFilename.replace(/[^\x20-\x7E]/g, '_')
-
-  if (!url || !url.startsWith('http')) {
-    return res.status(400).send('Missing or invalid url')
-  }
-
+const MEDIA_HOSTS = ['tikwm.com', 'tiktok.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com', 'cdninstagram.com', 'fbcdn.net', 'googlevideo.com']
+function mediaUrl(value) {
   try {
-    const isTikwm = url.includes('tikwm.com')
-    const isInstagram = url.includes('instagram.com') || url.includes('cdninstagram.com') || url.includes('fbcdn.net')
-    const isYouTube = url.includes('googlevideo.com')
-    const referer = isTikwm ? 'https://www.tikwm.com/' : isInstagram ? 'https://www.instagram.com/' : isYouTube ? 'https://www.youtube.com/' : 'https://www.tiktok.com/'
-    const origin  = isTikwm ? 'https://www.tikwm.com'  : isInstagram ? 'https://www.instagram.com'  : isYouTube ? 'https://www.youtube.com'  : 'https://www.tiktok.com'
+    const url = new URL(value)
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      MEDIA_HOSTS.some(host => url.hostname === host || url.hostname.endsWith('.' + host)) ? url : null
+  } catch { return null }
+}
 
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-        'Referer': referer,
-        'Origin': origin,
-        'Accept': 'video/mp4,video/*;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-    })
-
-    if (!response.ok) {
-      return res.status(response.status).send('Failed to fetch video from source')
+export default async function handler(req, res) {
+  if (req.method !== 'GET') return res.status(405).send('Method not allowed')
+  let url = mediaUrl(typeof req.query.url === 'string' ? req.query.url : '')
+  if (!url) return res.status(400).send('Invalid video source')
+  const filename = String(req.query.filename || 'video.mp4').replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 150)
+  const referer = url.hostname.endsWith('googlevideo.com') ? 'https://www.youtube.com/' :
+    /cdninstagram\.com|fbcdn\.net/.test(url.hostname) ? 'https://www.instagram.com/' : 'https://www.tikwm.com/'
+  try {
+    let response
+    for (let redirects = 0; redirects <= 5; redirects++) {
+      response = await fetch(url, {
+        redirect: 'manual', signal: AbortSignal.timeout(50000),
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: referer, Accept: 'video/*,application/octet-stream' },
+      })
+      if (![301, 302, 303, 307, 308].includes(response.status)) break
+      const next = mediaUrl(new URL(response.headers.get('location') || '', url).href)
+      await response.body?.cancel()
+      if (!next || redirects === 5) return res.status(502).send('Invalid video redirect')
+      url = next
     }
-
-    const contentType = response.headers.get('content-type') || 'video/mp4'
-    const arrayBuffer = await response.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-
+    if (!response.ok || !response.body) return res.status(502).send('Video unavailable. Fetch a fresh link and try again.')
+    const contentType = response.headers.get('content-type') || ''
+    if (!/^(video\/|application\/octet-stream)/i.test(contentType)) {
+      await response.body.cancel()
+      return res.status(502).send('The source did not return a video')
+    }
     res.setHeader('Content-Type', contentType)
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
-    res.setHeader('Content-Length', String(buffer.length))
     res.setHeader('Cache-Control', 'no-store')
-    return res.status(200).send(buffer)
-  } catch (err) {
-    return res.status(500).send('Proxy error: ' + err.message)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    await pipeline(Readable.fromWeb(response.body), res)
+  } catch {
+    if (!res.headersSent) res.status(502).send('Download interrupted. Please fetch the video again.')
+    else res.destroy()
   }
 }

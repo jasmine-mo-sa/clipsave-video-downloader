@@ -12,8 +12,7 @@ export default async function handler(req, res) {
   const audienceId = process.env.RESEND_AUDIENCE_ID
 
   if (!resendKey || !audienceId) {
-    console.log('NEW_LEAD_EMAIL:', email)
-    return res.status(200).json({ ok: true })
+    return res.status(503).json({ error: 'Email signup is temporarily unavailable. Please try again later.' })
   }
 
   try {
@@ -31,7 +30,6 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Failed to subscribe' })
     }
 
-    console.log('NEW_LEAD_EMAIL:', email)
     return res.status(200).json({ ok: true })
   } catch (err) {
     console.error('Subscribe error:', err)

@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /api/
 
-Sitemap: https://polite-crumble-484b62.netlify.app/sitemap.xml
+Sitemap: https://video-downloader-seven-omega.vercel.app/sitemap.xml

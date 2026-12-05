@@ -25,18 +25,23 @@ export default async function handler(req, res) {
 
   try {
     const stripe = new Stripe(key, { maxNetworkRetries: 0, timeout: 8000 })
+    const priceId = process.env.STRIPE_PRICE_ID
+    const lineItem = priceId
+      ? { price: priceId, quantity: 1 }
+      : {
+          price_data: {
+            currency: 'usd',
+            product_data: { name: 'Support ClipSave ☕', description: 'Buy the developer a coffee — thank you for using ClipSave!' },
+            unit_amount: 300,
+          },
+          quantity: 1,
+        }
+
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
-      line_items: [{
-        price_data: {
-          currency: 'usd',
-          product_data: { name: 'Support ClipSave ☕', description: 'Buy the developer a coffee — thank you for using ClipSave!' },
-          unit_amount: 300,
-        },
-        quantity: 1,
-      }],
-      success_url: `${req.headers.origin || 'https://clipsave.vercel.app'}/?thanks=1`,
-      cancel_url: req.headers.origin || 'https://clipsave.vercel.app/',
+      line_items: [lineItem],
+      success_url: `${req.headers.origin || 'https://clipsave-video-downloader.vercel.app'}/?thanks=1`,
+      cancel_url: req.headers.origin || 'https://clipsave-video-downloader.vercel.app/',
     })
     return res.status(200).json({ url: session.url })
   } catch (err) {
